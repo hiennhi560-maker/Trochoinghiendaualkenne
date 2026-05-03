@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trò chơi Tương tác Hóa học - Nghiêng đầu Chọn đáp án</title>
+    <!-- MediaPipe Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@400;700&display=swap');
+        
+        body {
+            font-family: 'Quicksand', sans-serif;
+            background: #0f172a;
+            overflow: hidden;
+            color: white;
+        }
+
+        #video-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        video {
+            transform: scaleX(-1); /* Mirror view for natural interaction */
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            opacity: 0.35;
+        }
+
+        canvas#output_canvas {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .game-ui {
+            position: absolute;
+            inset: 0;
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            padding: 3rem 2rem;
+            pointer-events: none;
+        }
+
+        .question-card {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(12px);
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            border-radius: 2rem;
+            padding: 2.5rem;
+            max-width: 850px;
+            width: 90%;
+            text-align: center;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+            animation: slideDown 0.5s ease-out;
+        }
+
+        .options-container {
+            display: flex;
+            justify-content: space-around;
+            width: 100%;
+            margin-bottom: 4rem;
+        }
+
+        .option-box {
+            width: 280px;
+            padding: 2rem;
+            border-radius: 1.5rem;
+            font-size: 3rem;
+            font-weight: bold;
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            text-shadow: 0 4px 10px rgba(0,0,0,0.4);
+            border: 6px solid rgba(255,255,255,0.1);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .option-left { 
+            background: linear-gradient(135deg, #3b82f6aa, #1d4ed8aa); 
+            color: white; 
+        }
+        .option-right { 
+            background: linear-gradient(135deg, #ef4444aa, #b91c1caa); 
+            color: white; 
+        }
+
+        .active-left .option-left { 
+            transform: scale(1.15); 
+            border-color: #fff; 
+            box-shadow: 0 0 40px #3b82f6;
+            background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+        }
+        .active-right .option-right { 
+            transform: scale(1.15); 
+            border-color: #fff; 
+            box-shadow: 0 0 40px #ef4444;
+            background: linear-gradient(135deg, #ef4444, #b91c1c);
+        }
+
+        .timer-circle {
+            width: 85px;
+            height: 85px;
+            border-radius: 50%;
+            border: 4px solid #fbbf24;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2.2rem;
+            font-weight: bold;
+            background: rgba(15, 23, 42, 0.8);
+            color: #fbbf24;
+        }
+
+        #feedback-text {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 3.5rem;
+            font-weight: bold;
+            text-align: center;
+            z-index: 100;
+            pointer-events: none;
+            opacity: 0;
+            width: 80%;
+            text-shadow: 0 0 20px rgba(0,0,0,1);
+        }
+
+        @keyframes slideDown {
+            from { transform: translateY(-50px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        .star {
+            position: absolute;
+            color: #fbbf24;
+            font-size: 2.5rem;
+            pointer-events: none;
+            z-index: 50;
+        }
+
+        #start-screen, #end-overlay {
+            position: fixed;
+            inset: 0;
+            background: #0f172a;
+            z-index: 200;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 2rem;
+        }
+
+        button {
+            pointer-events: auto;
+            background: #3b82f6;
+            padding: 1.2rem 3.5rem;
+            border-radius: 9999px;
+            font-size: 1.8rem;
+            font-weight: bold;
+            cursor: pointer;
+            border: none;
+            transition: all 0.2s;
+            color: white;
+            box-shadow: 0 10px 20px rgba(59, 130, 246, 0.3);
+        }
+        
+        button:hover { 
+            background: #2563eb; 
+            transform: scale(1.05);
+        }
+
+        .subscript { vertical-align: sub; font-size: 0.6em; }
+    </style>
+</head>
+<body>
+
+    <div id="start-screen">
+        <h1 class="text-6xl font-bold mb-6 text-blue-400">HÓA HỌC TƯƠNG TÁC</h1>
+        <div class="bg-slate-800 p-8 rounded-2xl mb-10 max-w-xl border border-slate-700 text-center">
+            <p class="text-2xl mb-4 text-white font-bold">CÁCH CHƠI:</p>
+            <p class="text-xl text-gray-300">Nghiêng đầu sang <span class="text-blue-400 font-bold">VAI TRÁI</span> để chọn <span class="text-blue-400">ĐÚNG</span></p>
+            <p class="text-xl text-gray-300">Nghiêng đầu sang <span class="text-red-400 font-bold">VAI PHẢI</span> để chọn <span class="text-red-400">SAI</span></p>
+            <p class="mt-4 text-sm text-gray-500 italic">(Lưu ý: Nghiêng đầu về phía vai của bạn)</p>
+        </div>
+        <button onclick="startGame()">BẮT ĐẦU NGAY</button>
+    </div>
+
+    <div id="end-overlay" style="display: none;">
+        <h2 class="text-6xl font-bold mb-4 text-yellow-400">KẾT THÚC!</h2>
+        <p id="final-score" class="text-3xl mb-12"></p>
+        <button onclick="resetGame()">CHƠI LẠI</button>
+    </div>
+
+    <div id="video-container">
+        <video id="input_video" playsinline></video>
+        <canvas id="output_canvas"></canvas>
+        
+        <div id="feedback-text"></div>
+
+        <div class="game-ui" id="game-ui" style="display: none;">
+            <div class="question-card">
+                <div class="flex justify-between items-center mb-6">
+                    <span id="question-number" class="text-2xl font-bold text-blue-300">Câu 1/5</span>
+                    <div class="timer-circle" id="timer">15</div>
+                </div>
+                <h2 id="question-text" class="text-4xl font-bold leading-snug"></h2>
+            </div>
+
+            <div class="options-container" id="options-container">
+                <div class="option-box option-left">ĐÚNG</div>
+                <div class="option-box option-right">SAI</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const videoElement = document.getElementById('input_video');
+        const canvasElement = document.getElementById('output_canvas');
+        const feedbackEl = document.getElementById('feedback-text');
+        const timerEl = document.getElementById('timer');
+        const questionTextEl = document.getElementById('question-text');
+        const questionNumEl = document.getElementById('question-number');
+        const endOverlay = document.getElementById('end-overlay');
+        const uiContainer = document.getElementById('options-container');
+
+        let currentQuestion = 0;
+        let timeLeft = 15;
+        let timerInterval;
+        let gameActive = false;
+        let canAnswer = true;
+        let score = 0;
+        let audioCtx;
+
+        const questions = [
+            {
+                q: "Hydrocarbon là hợp chất hữu cơ trong phân tử chỉ chứa nguyên tố C và H.",
+                correct: 0 // ĐÚNG (Nghiêng trái)
+            },
+            {
+                q: "Tất cả hydrocarbon đều tan tốt trong nước.",
+                correct: 1 // SAI (Nghiêng phải)
+            },
+            {
+                q: "Alkene là hydrocarbon có một liên kết đôi C=C.",
+                correct: 0 // ĐÚNG (Nghiêng trái)
+            },
+            {
+                q: "Công thức chung của alkene mạch hở là C<sub class='subscript'>n</sub>H<sub class='subscript'>2n</sub> (n &ge; 2).",
+                correct: 0 // ĐÚNG (Nghiêng trái)
+            },
+            {
+                q: "Ethyne (C<sub class='subscript'>2</sub>H<sub class='subscript'>2</sub>) là một alkene.",
+                correct: 1 // SAI (Nghiêng phải)
+            }
+        ];
+
+        function initAudio() {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+
+        function playBgMusic() {
+            const melody = [261, 329, 392, 523, 392, 329]; 
+            let idx = 0;
+            const play = () => {
+                if (!gameActive) return;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.frequency.value = melody[idx % melody.length];
+                gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.6);
+                osc.connect(gain).connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.6);
+                idx++;
+                setTimeout(play, 600);
+            };
+            play();
+        }
+
+        function playSound(isCorrect) {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.frequency.value = isCorrect ? 880 : 220;
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 1);
+            osc.connect(gain).connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + 1);
+        }
+
+        function startGame() {
+            initAudio();
+            document.getElementById('start-screen').style.display = 'none';
+            endOverlay.style.display = 'none';
+            document.getElementById('game-ui').style.display = 'flex';
+            gameActive = true;
+            currentQuestion = 0;
+            score = 0;
+            playBgMusic();
+            loadQuestion();
+        }
+
+        function resetGame() {
+            currentQuestion = 0;
+            score = 0;
+            gameActive = true;
+            canAnswer = true;
+            endOverlay.style.display = 'none';
+            document.getElementById('game-ui').style.display = 'flex';
+            loadQuestion();
+            playBgMusic();
+        }
+
+        function loadQuestion() {
+            if (currentQuestion >= questions.length) {
+                endGame();
+                return;
+            }
+            canAnswer = true;
+            timeLeft = 15;
+            timerEl.innerText = timeLeft;
+            questionNumEl.innerText = `Câu ${currentQuestion + 1}/${questions.length}`;
+            questionTextEl.innerHTML = questions[currentQuestion].q;
+            feedbackEl.style.opacity = 0;
+            uiContainer.classList.remove('active-left', 'active-right');
+            startTimer();
+        }
+
+        function startTimer() {
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                if (!canAnswer) return;
+                timeLeft--;
+                timerEl.innerText = timeLeft;
+                if (timeLeft <= 0) checkAnswer(-1);
+            }, 1000);
+        }
+
+        function checkAnswer(choice) {
+            if (!canAnswer) return;
+            canAnswer = false;
+            clearInterval(timerInterval);
+
+            const correctIdx = questions[currentQuestion].correct;
+            const isCorrect = (choice === correctIdx);
+
+            if (isCorrect) {
+                score++;
+                feedbackEl.innerText = "Xin chúc mừng bạn câu trả lời chính xác!";
+                feedbackEl.style.color = "#fbbf24";
+                createStars();
+                playSound(true);
+            } else {
+                feedbackEl.innerText = choice === -1 ? "Hết thời gian mất rồi!" : "Rất tiếc câu trả lời chưa đúng.";
+                feedbackEl.style.color = "#ef4444";
+                playSound(false);
+            }
+            feedbackEl.style.opacity = 1;
+
+            setTimeout(() => {
+                if (gameActive) {
+                    currentQuestion++;
+                    loadQuestion();
+                }
+            }, 3000);
+        }
+
+        function createStars() {
+            for (let i = 0; i < 40; i++) {
+                const star = document.createElement('div');
+                star.className = 'star';
+                star.innerHTML = '★';
+                star.style.left = Math.random() * 100 + 'vw';
+                star.style.top = Math.random() * 100 + 'vh';
+                document.body.appendChild(star);
+                star.animate([
+                    { transform: 'translateY(0) rotate(0) scale(1)', opacity: 1 },
+                    { transform: `translateY(${window.innerHeight}px) rotate(360deg) scale(0)`, opacity: 0 }
+                ], { duration: 2000, easing: 'ease-in' }).onfinish = () => star.remove();
+            }
+        }
+
+        function endGame() {
+            gameActive = false;
+            document.getElementById('game-ui').style.display = 'none';
+            endOverlay.style.display = 'flex';
+            document.getElementById('final-score').innerText = `Bạn đã trả lời đúng ${score}/${questions.length} câu hỏi.`;
+        }
+
+        const faceMesh = new FaceMesh({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+        });
+
+        faceMesh.setOptions({
+            maxNumFaces: 1,
+            refineLandmarks: true,
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.6
+        });
+
+        faceMesh.onResults((results) => {
+            if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
+                const landmarks = results.multiFaceLandmarks[0];
+                const rEye = landmarks[33];
+                const lEye = landmarks[263];
+                
+                const tilt = lEye.y - rEye.y;
+
+                if (gameActive && canAnswer) {
+                    if (tilt > 0.05) { // Left tilt -> Choose TRUE (Index 0)
+                        uiContainer.classList.add('active-left');
+                        uiContainer.classList.remove('active-right');
+                        checkAnswer(0);
+                    } else if (tilt < -0.05) { // Right tilt -> Choose FALSE (Index 1)
+                        uiContainer.classList.add('active-right');
+                        uiContainer.classList.remove('active-left');
+                        checkAnswer(1);
+                    } else {
+                        uiContainer.classList.remove('active-left', 'active-right');
+                    }
+                }
+            }
+        });
+
+        const camera = new Camera(videoElement, {
+            onFrame: async () => { await faceMesh.send({ image: videoElement }); },
+            width: 1280, height: 720
+        });
+        camera.start();
+
+    </script>
+</body>
+</html>
